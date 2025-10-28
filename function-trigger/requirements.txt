@@ -1,0 +1,3 @@
+functions-framework==3.*
+google-cloud-pubsub==2.*
+google-cloud-storage==2.10.0 # REMOVE or COMMENT OUT

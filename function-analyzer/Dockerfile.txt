@@ -1,0 +1,17 @@
+# Use an official Python runtime as a parent image
+FROM python:3.11-slim
+
+# Install system-level dependencies required by OpenCV
+RUN apt-get update && apt-get install -y libgl1 libglib2.0-0 libsm6 libxext6 libxrender-dev
+
+# Set the working directory, copy files, and install packages
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+
+# Cloud Run expects the application to listen on the PORT environment variable
+ENV PORT 8080
+
+# Command to run the function (using functions-framework directly is better for Gen2)
+CMD exec functions-framework --target=process_video_event --port=8080

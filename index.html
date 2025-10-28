@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Person Detector</title>
+    <style>
+        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; margin: 20px; background-color: #f0f2f5; }
+        .container { background-color: #ffffff; padding: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 600px; width: 100%; text-align: center; }
+        h1 { color: #333; margin-bottom: 20px; }
+        label { display: block; margin-bottom: 8px; font-weight: bold; color: #555; }
+        input[type="email"] { width: calc(100% - 22px); padding: 10px; margin-bottom: 20px; border: 1px solid #ccc; border-radius: 4px; font-size: 1em; }
+        video { width: 100%; max-width: 600px; height: auto; background-color: #000; border: 1px solid #ddd; margin-bottom: 20px; border-radius: 4px; }
+        button { background-color: #007bff; color: white; padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; font-size: 1em; margin: 5px; transition: background-color 0.3s ease; }
+        button:hover { background-color: #0056b3; }
+        button:disabled { background-color: #cccccc; cursor: not-allowed; }
+        #status { margin-top: 20px; padding: 10px; border-radius: 4px; background-color: #e2e6ea; color: #333; font-weight: bold; }
+        #emailError { color: red; margin-top: -10px; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Live Camera Detector</h1>
+        <p>Enter your email to receive alerts when motion is detected.</p>
+
+        <label for="emailInput">Your Email:</label>
+        <input type="email" id="emailInput" placeholder="Enter your email address">
+        <div id="emailError" style="display: none;">Please enter a valid email address.</div>
+
+        <video id="webcamVideo" autoplay muted playsinline></video> <button id="startButton">Start Camera & Detection</button>
+        <button id="stopButton" disabled>Stop Camera & Detection</button>
+
+        <div id="status">Waiting to start...</div>
+    </div>
+
+    <script>
+        const video = document.getElementById('webcamVideo');
+        const startButton = document.getElementById('startButton');
+        const stopButton = document.getElementById('stopButton');
+        const statusDiv = document.getElementById('status');
+        const emailInput = document.getElementById('emailInput');
+        const emailError = document.getElementById('emailError');
+
+        let stream;
+        let intervalId;
+        const SEND_INTERVAL_MS = 1000; // Send a frame every 1 second
+
+        
+        const CLOUD_RUN_ENDPOINT = "https://live-detector-service-668480685698.asia-south1.run.app/detect";
+
+        async function startCamera() {
+            if (!emailInput.value || !isValidEmail(emailInput.value)) {
+                emailError.style.display = 'block';
+                return;
+            }
+            emailError.style.display = 'none';
+
+            try {
+                // Request camera access
+                stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                video.srcObject = stream;
+                // Ensure video plays once stream is ready
+                video.onloadedmetadata = () => {
+                    video.play(); // Ensure playback starts
+                    statusDiv.textContent = 'Camera started. Detecting motion...';
+                    startButton.disabled = true;
+                    stopButton.disabled = false;
+                    emailInput.disabled = true;
+                    intervalId = setInterval(sendFrame, SEND_INTERVAL_MS);
+                };
+
+            } catch (err) {
+                console.error("Error accessing webcam: ", err);
+                statusDiv.textContent = `Error: ${err.message}. Please allow camera access.`;
+                startButton.disabled = false; // Re-enable start if failed
+                stopButton.disabled = true;
+                emailInput.disabled = false;
+            }
+        }
+
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            clearInterval(intervalId);
+            video.srcObject = null;
+            statusDiv.textContent = 'Camera stopped.';
+            startButton.disabled = false;
+            stopButton.disabled = true;
+            emailInput.disabled = false;
+        }
+
+        async function sendFrame() {
+            if (!video.videoWidth || !video.videoHeight) {
+                console.log("Video dimensions not ready yet.");
+                return; // Skip sending frame if video isn't fully ready
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            // Get base64 image data (JPEG format, quality 0.7)
+            const imageData = canvas.toDataURL('image/jpeg', 0.7).split(',')[1];
+
+            console.log("Image data length:", imageData ? imageData.length : 'null'); // <<< ADD THIS LINE
+
+            if (!imageData) {
+                console.error("Failed to get image data from canvas.");
+                return;
+            }
+
+            try {
+                const response = await fetch(CLOUD_RUN_ENDPOINT, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ image_data: imageData, email: emailInput.value }),
+                });
+
+                const data = await response.json();
+                if (response.ok) {
+                    statusDiv.textContent = `Status: ${data.message}`;
+                } else {
+                    statusDiv.textContent = `Error from server: ${data.error}`;
+                    console.error("Server error:", data);
+                }
+            } catch (error) {
+                statusDiv.textContent = `Network error: ${error.message}`;
+                console.error("Fetch error:", error);
+                // Consider stopping if network errors persist
+            }
+        }
+
+        function isValidEmail(email) {
+            // Basic email regex for validation
+            const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            return regex.test(email);
+        }
+
+        // Event listeners
+        startButton.addEventListener('click', startCamera);
+        stopButton.addEventListener('click', stopCamera);
+    </script>
+</body>
+</html>

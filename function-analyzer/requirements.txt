@@ -1,0 +1,9 @@
+functions-framework==3.*
+google-cloud-videointelligence==2.11.2
+google-cloud-storage==2.10.0
+# Use specific older versions known for stability
+opencv-python-headless==4.8.0.74 
+numpy==1.26.4 
+sendgrid==6.10.0
+google-cloud-secret-manager==2.16.2
+Flask-CORS==4.0.0
